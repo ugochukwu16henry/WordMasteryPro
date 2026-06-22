@@ -1,7 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { AppShell } from "@/components/AppShell";
 import { getDueWords, useStore } from "@/lib/store";
-import { GraduationCap, Library, Plus, ArrowRight, Flame, Target, BookOpenCheck, CalendarDays } from "lucide-react";
+import { GraduationCap, Library, Plus, ArrowRight, Flame, Target, BookOpenCheck, CalendarDays, Cloud } from "lucide-react";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -87,6 +87,12 @@ function Home() {
           icon={<Plus className="h-5 w-5" />}
           title="Add a Word"
           desc="Dictionary lookup fills meaning, chunks, sentence"
+        />
+        <ActionCard
+          to="/settings"
+          icon={<Cloud className="h-5 w-5" />}
+          title="Backup & Sync"
+          desc="Save progress to JSON or GitHub"
         />
       </section>
 

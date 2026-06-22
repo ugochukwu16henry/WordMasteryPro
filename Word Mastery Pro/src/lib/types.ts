@@ -46,7 +46,13 @@ export type AppState = {
   decks: Deck[];
   words: Word[];
   progress: Progress;
-  settings: { dailyGoal: number; voiceOn: boolean; dailyDifficulty: DailyDifficulty };
+  settings: {
+    dailyGoal: number;
+    voiceOn: boolean;
+    dailyDifficulty: DailyDifficulty;
+    autoSyncGithub: boolean;
+    githubGistId: string | null;
+  };
 };
 
 export type DailyDifficulty = "simple" | "hard" | "pro-hard";

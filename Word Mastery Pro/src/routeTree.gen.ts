@@ -10,6 +10,7 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as TestRouteImport } from './routes/test'
+import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as LearnedRouteImport } from './routes/learned'
 import { Route as LearnRouteImport } from './routes/learn'
 import { Route as DailyRouteImport } from './routes/daily'
@@ -24,6 +25,11 @@ import { Route as DrillDeckIdRouteImport } from './routes/drill.$deckId'
 const TestRoute = TestRouteImport.update({
   id: '/test',
   path: '/test',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SettingsRoute = SettingsRouteImport.update({
+  id: '/settings',
+  path: '/settings',
   getParentRoute: () => rootRouteImport,
 } as any)
 const LearnedRoute = LearnedRouteImport.update({
@@ -84,6 +90,7 @@ export interface FileRoutesByFullPath {
   '/daily': typeof DailyRoute
   '/learn': typeof LearnRoute
   '/learned': typeof LearnedRoute
+  '/settings': typeof SettingsRoute
   '/test': typeof TestRoute
   '/drill/$deckId': typeof DrillDeckIdRoute
   '/library/$deckId': typeof LibraryDeckIdRoute
@@ -97,6 +104,7 @@ export interface FileRoutesByTo {
   '/daily': typeof DailyRoute
   '/learn': typeof LearnRoute
   '/learned': typeof LearnedRoute
+  '/settings': typeof SettingsRoute
   '/test': typeof TestRoute
   '/drill/$deckId': typeof DrillDeckIdRoute
   '/library/$deckId': typeof LibraryDeckIdRoute
@@ -111,6 +119,7 @@ export interface FileRoutesById {
   '/daily': typeof DailyRoute
   '/learn': typeof LearnRoute
   '/learned': typeof LearnedRoute
+  '/settings': typeof SettingsRoute
   '/test': typeof TestRoute
   '/drill/$deckId': typeof DrillDeckIdRoute
   '/library/$deckId': typeof LibraryDeckIdRoute
@@ -126,6 +135,7 @@ export interface FileRouteTypes {
     | '/daily'
     | '/learn'
     | '/learned'
+    | '/settings'
     | '/test'
     | '/drill/$deckId'
     | '/library/$deckId'
@@ -139,6 +149,7 @@ export interface FileRouteTypes {
     | '/daily'
     | '/learn'
     | '/learned'
+    | '/settings'
     | '/test'
     | '/drill/$deckId'
     | '/library/$deckId'
@@ -152,6 +163,7 @@ export interface FileRouteTypes {
     | '/daily'
     | '/learn'
     | '/learned'
+    | '/settings'
     | '/test'
     | '/drill/$deckId'
     | '/library/$deckId'
@@ -166,6 +178,7 @@ export interface RootRouteChildren {
   DailyRoute: typeof DailyRoute
   LearnRoute: typeof LearnRoute
   LearnedRoute: typeof LearnedRoute
+  SettingsRoute: typeof SettingsRoute
   TestRoute: typeof TestRoute
   DrillDeckIdRoute: typeof DrillDeckIdRoute
   LibraryDeckIdRoute: typeof LibraryDeckIdRoute
@@ -180,6 +193,13 @@ declare module '@tanstack/react-router' {
       path: '/test'
       fullPath: '/test'
       preLoaderRoute: typeof TestRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/settings': {
+      id: '/settings'
+      path: '/settings'
+      fullPath: '/settings'
+      preLoaderRoute: typeof SettingsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/learned': {
@@ -262,6 +282,7 @@ const rootRouteChildren: RootRouteChildren = {
   DailyRoute: DailyRoute,
   LearnRoute: LearnRoute,
   LearnedRoute: LearnedRoute,
+  SettingsRoute: SettingsRoute,
   TestRoute: TestRoute,
   DrillDeckIdRoute: DrillDeckIdRoute,
   LibraryDeckIdRoute: LibraryDeckIdRoute,
