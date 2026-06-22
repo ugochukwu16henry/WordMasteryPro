@@ -3,9 +3,16 @@ import { useServerFn } from "@tanstack/react-start";
 import { useEffect, useMemo, useState } from "react";
 import { AppShell } from "@/components/AppShell";
 import { BANK_WORD_ID, bankDayIndex, useStore } from "@/lib/store";
-import { WORD_BANK, WORDS_PER_DAY, TOTAL_DAYS } from "@/lib/word-bank";
+import { WORDS_PER_DAY, getDailyBatchForDay, getTotalDaysForDifficulty, getWordBankByDifficulty } from "@/lib/word-bank";
+import type { DailyDifficulty } from "@/lib/types";
 import { enrichWord } from "@/lib/ai.functions";
 import { ArrowLeft, ArrowRight, Sparkles, Check, BookOpen } from "lucide-react";
+
+const DIFFICULTIES: { key: DailyDifficulty; label: string; help: string }[] = [
+  { key: "simple", label: "Simple", help: "1-6 letters" },
+  { key: "hard", label: "Hard", help: "7-12 letters" },
+  { key: "pro-hard", label: "Pro Hard", help: "12+ letters" },
+];
 
 export const Route = createFileRoute("/daily")({
   validateSearch: (s: Record<string, unknown>) => ({
@@ -21,7 +28,7 @@ export const Route = createFileRoute("/daily")({
 });
 
 function DailyPage() {
-  const { state, addWord, ensureBankStarted } = useStore();
+  const { state, addWord, ensureBankStarted, setDailyDifficulty } = useStore();
   const navigate = useNavigate();
   const search = Route.useSearch();
   const enrich = useServerFn(enrichWord);
@@ -30,13 +37,16 @@ function DailyPage() {
     ensureBankStarted();
   }, [ensureBankStarted]);
 
+  const difficulty = state.settings.dailyDifficulty;
+  const bankForDifficulty = useMemo(() => getWordBankByDifficulty(difficulty), [difficulty]);
   const todayIdx = bankDayIndex(state.progress.bankStartDate);
-  const dayIdx = Math.min(TOTAL_DAYS - 1, Math.max(0, search.day != null ? search.day - 1 : todayIdx));
+  const totalDays = useMemo(() => getTotalDaysForDifficulty(difficulty), [difficulty]);
+  const dayIdx = Math.min(totalDays - 1, Math.max(0, search.day != null ? search.day - 1 : todayIdx));
   const dayNumber = dayIdx + 1;
 
   const batch = useMemo(
-    () => WORD_BANK.slice(dayIdx * WORDS_PER_DAY, dayIdx * WORDS_PER_DAY + WORDS_PER_DAY),
-    [dayIdx],
+    () => getDailyBatchForDay(dayIdx, difficulty),
+    [dayIdx, difficulty],
   );
 
   const [loadingWord, setLoadingWord] = useState<string | null>(null);
@@ -84,7 +94,7 @@ function DailyPage() {
         <div>
           <p className="text-xs uppercase tracking-widest text-muted-foreground">Daily Bank · 20,000 words</p>
           <h1 className="mt-1 font-serif text-3xl font-semibold">
-            Day {dayNumber} <span className="text-muted-foreground">/ {TOTAL_DAYS}</span>
+            Day {dayNumber} <span className="text-muted-foreground">/ {totalDays}</span>
           </h1>
           <p className="mt-1 text-sm text-muted-foreground">
             10 words · spaced repetition kicks in after 1, 3, 7, 14 & 30 days.
@@ -96,6 +106,23 @@ function DailyPage() {
         >
           <BookOpen className="h-4 w-4" /> Learned
         </Link>
+      </div>
+
+      <div className="mt-4 grid gap-2 sm:grid-cols-3">
+        {DIFFICULTIES.map((d) => (
+          <button
+            key={d.key}
+            onClick={() => setDailyDifficulty(d.key)}
+            className={`rounded-2xl border px-3 py-2 text-left transition ${
+              difficulty === d.key
+                ? "border-foreground bg-foreground text-background"
+                : "border-border bg-background hover:border-foreground/40"
+            }`}
+          >
+            <div className="text-sm font-semibold">{d.label}</div>
+            <div className={`text-xs ${difficulty === d.key ? "text-background/80" : "text-muted-foreground"}`}>{d.help}</div>
+          </button>
+        ))}
       </div>
 
       <div className="mt-4 flex items-center justify-between">
@@ -113,8 +140,8 @@ function DailyPage() {
           Go to today (Day {todayIdx + 1})
         </button>
         <button
-          onClick={() => goDay(Math.min(TOTAL_DAYS, dayNumber + 1))}
-          disabled={dayNumber >= TOTAL_DAYS}
+          onClick={() => goDay(Math.min(totalDays, dayNumber + 1))}
+          disabled={dayNumber >= totalDays}
           className="inline-flex items-center gap-1 rounded-full border border-border bg-background px-3 py-1.5 text-sm disabled:opacity-40"
         >
           Next <ArrowRight className="h-4 w-4" />
@@ -165,7 +192,7 @@ function DailyPage() {
       </ul>
 
       <p className="mt-6 text-center text-xs text-muted-foreground">
-        Bank progress: {Math.round((dayNumber / TOTAL_DAYS) * 100)}% · {(dayNumber * WORDS_PER_DAY).toLocaleString()} of {WORD_BANK.length.toLocaleString()} words available
+        Bank progress: {Math.round((dayNumber / totalDays) * 100)}% · {Math.min(dayNumber * WORDS_PER_DAY, bankForDifficulty.length).toLocaleString()} of {bankForDifficulty.length.toLocaleString()} words available
       </p>
     </AppShell>
   );

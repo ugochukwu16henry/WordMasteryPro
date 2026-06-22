@@ -1,7 +1,16 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { useEffect, useMemo } from "react";
 import { AppShell } from "@/components/AppShell";
-import { getDueWords, useStore } from "@/lib/store";
+import { BANK_WORD_ID, bankDayIndex, getDueWords, useStore } from "@/lib/store";
+import { getDailyBatchForDay } from "@/lib/word-bank";
+import type { DailyDifficulty } from "@/lib/types";
 import { ArrowRight } from "lucide-react";
+
+const DIFFICULTIES: { key: DailyDifficulty; label: string; help: string }[] = [
+  { key: "simple", label: "Simple", help: "1-6 letters" },
+  { key: "hard", label: "Hard", help: "7-12 letters" },
+  { key: "pro-hard", label: "Pro Hard", help: "12+ letters" },
+];
 
 export const Route = createFileRoute("/learn")({
   head: () => ({
@@ -14,11 +23,36 @@ export const Route = createFileRoute("/learn")({
 });
 
 function LearnPage() {
-  const { state } = useStore();
+  const { state, addWord, ensureBankStarted, setDailyDifficulty } = useStore();
   const navigate = useNavigate();
+
+  useEffect(() => {
+    ensureBankStarted();
+  }, [ensureBankStarted]);
+
+  const difficulty = state.settings.dailyDifficulty;
+  const todayIdx = bankDayIndex(state.progress.bankStartDate);
+  const todayBatch = useMemo(() => getDailyBatchForDay(todayIdx, difficulty), [todayIdx, difficulty]);
+
+  useEffect(() => {
+    for (const raw of todayBatch) {
+      const id = BANK_WORD_ID(raw);
+      if (state.words.some((w) => w.id === id)) continue;
+      addWord({
+        id,
+        word: raw,
+        meaning: "",
+        chunks: [raw],
+        sentence: `I will use the word "${raw}" today.`,
+        deckId: "daily-bank",
+      });
+    }
+  }, [addWord, state.words, todayBatch]);
+
   const due = getDueWords(state.words);
+  const todayBatchIds = useMemo(() => new Set(todayBatch.map((raw) => BANK_WORD_ID(raw))), [todayBatch]);
   const newWords = state.words
-    .filter((w) => w.history.length === 0)
+    .filter((w) => w.deckId === "daily-bank" && todayBatchIds.has(w.id) && w.history.length === 0)
     .slice(0, state.settings.dailyGoal);
   const queue = [...due, ...newWords.filter((w) => !due.find((d) => d.id === w.id))];
 
@@ -28,6 +62,23 @@ function LearnPage() {
       <p className="text-muted-foreground">
         {due.length} due review{due.length === 1 ? "" : "s"} · {newWords.length} new word{newWords.length === 1 ? "" : "s"}
       </p>
+
+      <div className="mt-4 grid gap-2 sm:grid-cols-3">
+        {DIFFICULTIES.map((d) => (
+          <button
+            key={d.key}
+            onClick={() => setDailyDifficulty(d.key)}
+            className={`rounded-2xl border px-3 py-2 text-left transition ${
+              difficulty === d.key
+                ? "border-foreground bg-foreground text-background"
+                : "border-border bg-background hover:border-foreground/40"
+            }`}
+          >
+            <div className="text-sm font-semibold">{d.label}</div>
+            <div className={`text-xs ${difficulty === d.key ? "text-background/80" : "text-muted-foreground"}`}>{d.help}</div>
+          </button>
+        ))}
+      </div>
 
       {queue.length === 0 ? (
         <div className="mt-8 rounded-2xl border border-dashed border-border p-10 text-center">

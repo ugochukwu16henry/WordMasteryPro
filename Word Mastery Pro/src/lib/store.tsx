@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import type { AppState, Deck, Word, Progress, ChallengeDay } from "./types";
+import type { AppState, Deck, Word, Progress, ChallengeDay, DailyDifficulty } from "./types";
 import { SEED_DECKS, SEED_WORDS } from "./seed";
 
 const STORAGE_KEY = "spell-master-v1";
@@ -32,7 +32,7 @@ function initialState(): AppState {
       challenge: [],
       weeklyTests: [],
     },
-    settings: { dailyGoal: 10, voiceOn: true },
+    settings: { dailyGoal: 10, voiceOn: true, dailyDifficulty: "simple" },
   };
 }
 
@@ -45,6 +45,7 @@ function load(): AppState {
     const init = initialState();
     // backfill missing progress fields on older saves
     parsed.progress = { ...init.progress, ...parsed.progress };
+    parsed.settings = { ...init.settings, ...parsed.settings };
     const deckIds = new Set(parsed.decks.map((d) => d.id));
     for (const d of init.decks) if (!deckIds.has(d.id)) parsed.decks.push(d);
     const wordIds = new Set(parsed.words.map((w) => w.id));
@@ -69,6 +70,7 @@ type StoreApi = {
   markChallengeTask: (key: keyof Omit<ChallengeDay, "date">) => void;
   startChallenge: () => void;
   ensureBankStarted: () => void;
+  setDailyDifficulty: (difficulty: DailyDifficulty) => void;
   recordTest: (score: number, total: number) => void;
   resetAll: () => void;
 };
@@ -166,6 +168,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     },
     ensureBankStarted() {
       updateProgress((p) => (p.bankStartDate ? p : { ...p, bankStartDate: todayDateStr() }));
+    },
+    setDailyDifficulty(difficulty) {
+      setState((s) => ({ ...s, settings: { ...s.settings, dailyDifficulty: difficulty } }));
     },
     recordTest(score, total) {
       updateProgress((p) => ({

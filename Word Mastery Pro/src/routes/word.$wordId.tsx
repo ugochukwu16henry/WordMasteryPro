@@ -1,7 +1,8 @@
 import { createFileRoute, Link, notFound, useNavigate } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import { AppShell } from "@/components/AppShell";
-import { speak, useStore } from "@/lib/store";
+import { BANK_WORD_ID, speak, useStore } from "@/lib/store";
+import { WORDS_PER_DAY, getWordBankByDifficulty } from "@/lib/word-bank";
 import { ArrowLeft, ArrowRight, Check, Volume2, Eye, EyeOff } from "lucide-react";
 
 export const Route = createFileRoute("/word/$wordId")({
@@ -18,7 +19,7 @@ const STEPS = ["Listen", "Meaning", "Chunks", "Write 5×", "Cover", "Spell", "Se
 
 function WordPage() {
   const { wordId } = Route.useParams();
-  const { state, recordAttempt } = useStore();
+  const { state, addWord, recordAttempt } = useStore();
   const navigate = useNavigate();
   const word = state.words.find((w) => w.id === wordId);
   if (!word) throw notFound();
@@ -39,7 +40,32 @@ function WordPage() {
     return due[0] ?? null;
   }, [state.words, word!.id]);
 
+  const nextDailyWordInBatch = useMemo(() => {
+    if (word!.deckId !== "daily-bank") return null;
+    const difficultyBank = getWordBankByDifficulty(state.settings.dailyDifficulty);
+    const currentBankIndex = difficultyBank.findIndex((raw) => BANK_WORD_ID(raw) === word!.id);
+    if (currentBankIndex < 0) return null;
+
+    const currentDay = Math.floor(currentBankIndex / WORDS_PER_DAY);
+    const nextBankIndex = currentBankIndex + 1;
+    if (nextBankIndex >= difficultyBank.length) return null;
+    if (Math.floor(nextBankIndex / WORDS_PER_DAY) !== currentDay) return null;
+
+    const nextRaw = difficultyBank[nextBankIndex]!;
+    const nextId = BANK_WORD_ID(nextRaw);
+    return state.words.find((w) => w.id === nextId) ?? {
+      id: nextId,
+      word: nextRaw,
+      meaning: "",
+      chunks: [nextRaw],
+      sentence: `I will use the word "${nextRaw}" today.`,
+      deckId: "daily-bank",
+    };
+  }, [state.settings.dailyDifficulty, state.words, word!.deckId, word!.id]);
+
   function next() {
+    if (step === 3 && writeCount < 5) return;
+    if (step === 5 && checked !== true) return;
     if (step < STEPS.length - 1) setStep(step + 1);
   }
   function back() {
@@ -51,8 +77,28 @@ function WordPage() {
     recordAttempt(word!.id, correct);
   }
   function finish() {
-    if (nextWordIn) navigate({ to: "/word/$wordId", params: { wordId: nextWordIn.id } });
-    else navigate({ to: "/" });
+    if (!sentence.trim()) return;
+
+    if (nextDailyWordInBatch) {
+      const nextId = nextDailyWordInBatch.id;
+      if (!state.words.some((w) => w.id === nextId)) {
+        addWord(nextDailyWordInBatch);
+      }
+      navigate({ to: "/word/$wordId", params: { wordId: nextId } });
+      return;
+    }
+
+    if (nextWordIn) {
+      navigate({ to: "/word/$wordId", params: { wordId: nextWordIn.id } });
+      return;
+    }
+
+    if (word!.deckId === "daily-bank") {
+      navigate({ to: "/daily" });
+      return;
+    }
+
+    navigate({ to: "/" });
   }
 
   return (
@@ -227,12 +273,20 @@ function WordPage() {
           Back
         </button>
         {step < STEPS.length - 1 ? (
-          <button onClick={next} className="inline-flex items-center gap-2 rounded-full bg-foreground px-5 py-2 text-sm font-medium text-background">
+          <button
+            onClick={next}
+            disabled={(step === 3 && writeCount < 5) || (step === 5 && checked !== true)}
+            className="inline-flex items-center gap-2 rounded-full bg-foreground px-5 py-2 text-sm font-medium text-background disabled:opacity-40"
+          >
             Next <ArrowRight className="h-4 w-4" />
           </button>
         ) : (
-          <button onClick={finish} className="inline-flex items-center gap-2 rounded-full bg-foreground px-5 py-2 text-sm font-medium text-background">
-            {nextWordIn ? "Next word" : "Finish"} <ArrowRight className="h-4 w-4" />
+          <button
+            onClick={finish}
+            disabled={!sentence.trim()}
+            className="inline-flex items-center gap-2 rounded-full bg-foreground px-5 py-2 text-sm font-medium text-background disabled:opacity-40"
+          >
+            {nextDailyWordInBatch || nextWordIn ? "Next word" : "Finish"} <ArrowRight className="h-4 w-4" />
           </button>
         )}
       </div>
