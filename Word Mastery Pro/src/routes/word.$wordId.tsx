@@ -1,8 +1,11 @@
 import { createFileRoute, Link, notFound, useNavigate } from "@tanstack/react-router";
+import { useServerFn } from "@tanstack/react-start";
 import { useEffect, useMemo, useState } from "react";
 import { AppShell } from "@/components/AppShell";
 import { BANK_WORD_ID, speak, useStore } from "@/lib/store";
 import { WORDS_PER_DAY, getWordBankByDifficulty } from "@/lib/word-bank";
+import { enrichWord } from "@/lib/word.functions";
+import { buildFallbackWordData } from "@/lib/word-fallback";
 import { ArrowLeft, ArrowRight, Check, Volume2, Eye, EyeOff } from "lucide-react";
 
 export const Route = createFileRoute("/word/$wordId")({
@@ -19,8 +22,9 @@ const STEPS = ["Listen", "Meaning", "Chunks", "Write 5×", "Cover", "Spell", "Se
 
 function WordPage() {
   const { wordId } = Route.useParams();
-  const { state, addWord, recordAttempt } = useStore();
+  const { state, addWord, updateWord, recordAttempt } = useStore();
   const navigate = useNavigate();
+  const enrich = useServerFn(enrichWord);
   const word = state.words.find((w) => w.id === wordId);
   if (!word) throw notFound();
   const [step, setStep] = useState(0);
@@ -29,11 +33,36 @@ function WordPage() {
   const [attempt, setAttempt] = useState("");
   const [checked, setChecked] = useState<null | boolean>(null);
   const [sentence, setSentence] = useState("");
+  const [autoEnrichTried, setAutoEnrichTried] = useState(false);
+  const [enrichHint, setEnrichHint] = useState<string | null>(null);
 
   // auto-play pronunciation on step 0
   useEffect(() => {
     if (step === 0 && state.settings.voiceOn) speak(word!.word);
   }, [step, word!.word, state.settings.voiceOn]);
+
+  useEffect(() => {
+    setAutoEnrichTried(false);
+  }, [wordId]);
+
+  useEffect(() => {
+    const needsEnrichment = !word!.meaning.trim() || word!.chunks.length === 0 ||
+      (word!.chunks.length === 1 && word!.chunks[0]?.toLowerCase() === word!.word.toLowerCase());
+    if (!needsEnrichment || autoEnrichTried) return;
+
+    setAutoEnrichTried(true);
+    (async () => {
+      try {
+        const res = await enrich({ data: { word: word!.word } });
+        updateWord(word!.id, { meaning: res.meaning, chunks: res.chunks, sentence: res.sentence });
+        setEnrichHint(null);
+      } catch {
+        const fallback = buildFallbackWordData(word!.word);
+        updateWord(word!.id, { meaning: fallback.meaning, chunks: fallback.chunks, sentence: fallback.sentence });
+        setEnrichHint("Dictionary lookup failed — using basic fallback meaning and chunks.");
+      }
+    })();
+  }, [autoEnrichTried, enrich, updateWord, word]);
 
   const nextWordIn = useMemo(() => {
     const due = state.words.filter((w) => new Date(w.nextReviewAt).getTime() <= Date.now() && w.id !== word!.id);
@@ -52,13 +81,14 @@ function WordPage() {
     if (Math.floor(nextBankIndex / WORDS_PER_DAY) !== currentDay) return null;
 
     const nextRaw = difficultyBank[nextBankIndex]!;
+    const fallback = buildFallbackWordData(nextRaw);
     const nextId = BANK_WORD_ID(nextRaw);
     return state.words.find((w) => w.id === nextId) ?? {
       id: nextId,
       word: nextRaw,
-      meaning: "",
-      chunks: [nextRaw],
-      sentence: `I will use the word "${nextRaw}" today.`,
+      meaning: fallback.meaning,
+      chunks: fallback.chunks,
+      sentence: fallback.sentence,
       deckId: "daily-bank",
     };
   }, [state.settings.dailyDifficulty, state.words, word!.deckId, word!.id]);
@@ -141,6 +171,7 @@ function WordPage() {
           <div className="text-center">
             <p className="text-sm uppercase tracking-widest text-muted-foreground">Meaning</p>
             <p className="mt-3 font-serif text-2xl">{word!.meaning}</p>
+            {enrichHint && <p className="mt-2 text-xs text-muted-foreground">{enrichHint}</p>}
           </div>
         )}
 

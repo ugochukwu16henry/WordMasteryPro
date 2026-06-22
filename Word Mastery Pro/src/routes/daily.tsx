@@ -5,7 +5,8 @@ import { AppShell } from "@/components/AppShell";
 import { BANK_WORD_ID, bankDayIndex, useStore } from "@/lib/store";
 import { WORDS_PER_DAY, getDailyBatchForDay, getTotalDaysForDifficulty, getWordBankByDifficulty } from "@/lib/word-bank";
 import type { DailyDifficulty } from "@/lib/types";
-import { enrichWord } from "@/lib/ai.functions";
+import { enrichWord } from "@/lib/word.functions";
+import { buildFallbackWordData } from "@/lib/word-fallback";
 import { ArrowLeft, ArrowRight, Sparkles, Check, BookOpen } from "lucide-react";
 
 const DIFFICULTIES: { key: DailyDifficulty; label: string; help: string }[] = [
@@ -28,7 +29,7 @@ export const Route = createFileRoute("/daily")({
 });
 
 function DailyPage() {
-  const { state, addWord, ensureBankStarted, setDailyDifficulty } = useStore();
+  const { state, addWord, updateWord, ensureBankStarted, setDailyDifficulty } = useStore();
   const navigate = useNavigate();
   const search = Route.useSearch();
   const enrich = useServerFn(enrichWord);
@@ -56,14 +57,35 @@ function DailyPage() {
     const id = BANK_WORD_ID(raw);
     const existing = state.words.find((w) => w.id === id);
     if (existing) {
+      const needsEnrichment = !existing.meaning.trim() || existing.chunks.length === 0 ||
+        (existing.chunks.length === 1 && existing.chunks[0]?.toLowerCase() === existing.word.toLowerCase());
+      if (needsEnrichment) {
+        setError(null);
+        setLoadingWord(raw);
+        try {
+          const res = await enrich({ data: { word: raw } });
+          updateWord(id, { meaning: res.meaning, chunks: res.chunks, sentence: res.sentence, deckId: "daily-bank" });
+        } catch (e: unknown) {
+          const fallback = buildFallbackWordData(raw);
+          updateWord(id, { meaning: fallback.meaning, chunks: fallback.chunks, sentence: fallback.sentence, deckId: "daily-bank" });
+          const msg = e instanceof Error ? e.message : String(e);
+          setError(
+            msg.includes("429") ? "Dictionary rate-limited — opened word without enrichment." :
+            "Dictionary unavailable — opened word without enrichment.",
+          );
+        } finally {
+          setLoadingWord(null);
+        }
+      }
       navigate({ to: "/word/$wordId", params: { wordId: id } });
       return;
     }
     setError(null);
     setLoadingWord(raw);
-    let meaning = "";
-    let chunks: string[] = [raw];
-    let sentence = `I will use the word "${raw}" today.`;
+    const fallback = buildFallbackWordData(raw);
+    let meaning = fallback.meaning;
+    let chunks: string[] = fallback.chunks;
+    let sentence = fallback.sentence;
     try {
       const res = await enrich({ data: { word: raw } });
       meaning = res.meaning;
@@ -72,9 +94,8 @@ function DailyPage() {
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : String(e);
       setError(
-        msg.includes("402") ? "Out of AI credits — added the word without enrichment." :
-        msg.includes("429") ? "AI rate-limited — added the word without enrichment." :
-        "AI unavailable — added the word without enrichment.",
+        msg.includes("429") ? "Dictionary rate-limited — added the word without enrichment." :
+        "Dictionary unavailable — added the word without enrichment.",
       );
     }
     addWord({

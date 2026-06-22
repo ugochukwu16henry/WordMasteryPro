@@ -90,7 +90,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, [state]);
 
   const updateProgress = useCallback((mutator: (p: Progress) => Progress) => {
-    setState((s) => ({ ...s, progress: mutator(s.progress) }));
+    setState((s) => {
+      const nextProgress = mutator(s.progress);
+      if (nextProgress === s.progress) return s;
+      return { ...s, progress: nextProgress };
+    });
   }, []);
 
   const touchActivity = useCallback(() => {

@@ -89,7 +89,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
       { title: "Spell Master — Learn to spell thousands of words" },
-      { name: "description", content: "Look-Cover-Write-Check, spaced repetition, and AI-assisted examples that help you master spelling for life." },
+      { name: "description", content: "Look-Cover-Write-Check, spaced repetition, and dictionary-backed examples that help you master spelling for life." },
       { property: "og:title", content: "Spell Master — Spelling Study Suite" },
       { property: "og:description", content: "Learn, remember, and use thousands of words with daily 20-minute training." },
       { property: "og:type", content: "website" },

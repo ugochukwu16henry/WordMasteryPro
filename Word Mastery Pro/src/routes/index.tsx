@@ -86,7 +86,7 @@ function Home() {
           to="/add"
           icon={<Plus className="h-5 w-5" />}
           title="Add a Word"
-          desc="AI fills meaning, chunks, sentence"
+          desc="Dictionary lookup fills meaning, chunks, sentence"
         />
       </section>
 

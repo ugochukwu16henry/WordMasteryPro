@@ -4,6 +4,7 @@ import { AppShell } from "@/components/AppShell";
 import { BANK_WORD_ID, bankDayIndex, getDueWords, useStore } from "@/lib/store";
 import { getDailyBatchForDay } from "@/lib/word-bank";
 import type { DailyDifficulty } from "@/lib/types";
+import { buildFallbackWordData } from "@/lib/word-fallback";
 import { ArrowRight } from "lucide-react";
 
 const DIFFICULTIES: { key: DailyDifficulty; label: string; help: string }[] = [
@@ -38,12 +39,13 @@ function LearnPage() {
     for (const raw of todayBatch) {
       const id = BANK_WORD_ID(raw);
       if (state.words.some((w) => w.id === id)) continue;
+      const fallback = buildFallbackWordData(raw);
       addWord({
         id,
         word: raw,
-        meaning: "",
-        chunks: [raw],
-        sentence: `I will use the word "${raw}" today.`,
+        meaning: fallback.meaning,
+        chunks: fallback.chunks,
+        sentence: fallback.sentence,
         deckId: "daily-bank",
       });
     }

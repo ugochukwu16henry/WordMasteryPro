@@ -3,14 +3,14 @@ import { useServerFn } from "@tanstack/react-start";
 import { useState } from "react";
 import { AppShell } from "@/components/AppShell";
 import { useStore } from "@/lib/store";
-import { enrichWord } from "@/lib/ai.functions";
+import { enrichWord } from "@/lib/word.functions";
 import { Sparkles, Plus } from "lucide-react";
 
 export const Route = createFileRoute("/add")({
   head: () => ({
     meta: [
       { title: "Add a word — Spell Master" },
-      { name: "description", content: "Add a word; AI fills meaning, chunks and an example sentence." },
+      { name: "description", content: "Add a word; dictionary lookup fills meaning, chunks and an example sentence." },
     ],
   }),
   component: AddPage,
@@ -39,9 +39,8 @@ function AddPage() {
       setChunks(res.chunks.join(" · "));
       setSentence(res.sentence);
     } catch (e: unknown) {
-      const msg = e instanceof Error ? e.message : "AI request failed";
-      setError(msg.includes("402") ? "Out of AI credits. Add credits in Settings → Plans." :
-               msg.includes("429") ? "Rate limited. Try again in a moment." : msg);
+      const msg = e instanceof Error ? e.message : "Lookup failed";
+      setError(msg.includes("429") ? "Rate limited. Try again in a moment." : msg);
     } finally {
       setLoading(false);
     }
@@ -63,7 +62,7 @@ function AddPage() {
   return (
     <AppShell>
       <h1 className="font-serif text-3xl font-semibold">Add a word</h1>
-      <p className="text-muted-foreground">Type the word and let AI fill in the rest, or write it yourself.</p>
+      <p className="text-muted-foreground">Type the word and look it up, or write the details yourself.</p>
 
       <form onSubmit={submit} className="mt-6 space-y-4 rounded-3xl border border-border bg-card p-6">
         <div>
@@ -85,7 +84,7 @@ function AddPage() {
               className="inline-flex items-center gap-2 rounded-xl bg-foreground px-4 py-2 text-sm font-medium text-background disabled:opacity-40"
             >
               <Sparkles className="h-4 w-4" />
-              {loading ? "Thinking…" : "AI fill"}
+              {loading ? "Looking up…" : "Look up"}
             </button>
           </div>
         </div>
