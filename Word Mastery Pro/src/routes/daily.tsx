@@ -2,12 +2,22 @@ import { createFileRoute, useNavigate, Link } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { useEffect, useMemo, useState } from "react";
 import { AppShell } from "@/components/AppShell";
-import { BANK_WORD_ID, bankDayIndex, useStore } from "@/lib/store";
-import { WORDS_PER_DAY, getDailyBatchForDay, getTotalDaysForDifficulty, getWordBankByDifficulty } from "@/lib/word-bank";
+import { BANK_WORD_ID, bankDayIndex, todayDateStr, useStore } from "@/lib/store";
+import {
+  dateToDayIndex,
+  dayIndexToDate,
+  formatDailyDate,
+  formatDailyDateShort,
+  getBatchCompletion,
+  getLeftoverDays,
+  isDailyWordComplete,
+  resolveViewDate,
+} from "@/lib/daily-calendar";
+import { getDailyBatchForDay, getTotalDaysForDifficulty, getWordBankByDifficulty } from "@/lib/word-bank";
 import type { DailyDifficulty } from "@/lib/types";
 import { enrichWord } from "@/lib/word.functions";
 import { buildFallbackWordData } from "@/lib/word-fallback";
-import { ArrowLeft, ArrowRight, Sparkles, Check, BookOpen } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, BookOpen, Lock, Sparkles } from "lucide-react";
 
 const DIFFICULTIES: { key: DailyDifficulty; label: string; help: string }[] = [
   { key: "simple", label: "Simple", help: "1-6 letters" },
@@ -17,7 +27,7 @@ const DIFFICULTIES: { key: DailyDifficulty; label: string; help: string }[] = [
 
 export const Route = createFileRoute("/daily")({
   validateSearch: (s: Record<string, unknown>) => ({
-    day: typeof s.day === "number" ? s.day : Number(s.day) || undefined,
+    date: typeof s.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s.date) ? s.date : undefined,
   }),
   head: () => ({
     meta: [
@@ -39,16 +49,27 @@ function DailyPage() {
   }, [ensureBankStarted]);
 
   const difficulty = state.settings.dailyDifficulty;
-  const bankForDifficulty = useMemo(() => getWordBankByDifficulty(difficulty), [difficulty]);
-  const todayIdx = bankDayIndex(state.progress.bankStartDate);
+  const today = todayDateStr();
+  const bankStart = state.progress.bankStartDate ?? today;
+  const todayIdx = bankDayIndex(state.progress.bankStartDate, today);
   const totalDays = useMemo(() => getTotalDaysForDifficulty(difficulty), [difficulty]);
-  const dayIdx = Math.min(totalDays - 1, Math.max(0, search.day != null ? search.day - 1 : todayIdx));
-  const dayNumber = dayIdx + 1;
+  const viewDate = resolveViewDate(state.progress.bankStartDate, search.date, today);
+  const dayIdx = Math.min(totalDays - 1, dateToDayIndex(bankStart, viewDate));
+  const isToday = viewDate === today;
+  const isPast = viewDate < today;
 
-  const batch = useMemo(
-    () => getDailyBatchForDay(dayIdx, difficulty),
-    [dayIdx, difficulty],
+  const batch = useMemo(() => getDailyBatchForDay(dayIdx, difficulty), [dayIdx, difficulty]);
+  const batchProgress = useMemo(
+    () => getBatchCompletion(batch, state.words),
+    [batch, state.words],
   );
+  const leftovers = useMemo(
+    () => getLeftoverDays(state.progress.bankStartDate, todayIdx, difficulty, state.words, bankStart),
+    [bankStart, difficulty, state.progress.bankStartDate, state.words, todayIdx],
+  );
+
+  const tomorrowDate =
+    todayIdx + 1 < totalDays ? dayIndexToDate(bankStart, todayIdx + 1) : null;
 
   const [loadingWord, setLoadingWord] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -77,7 +98,7 @@ function DailyPage() {
           setLoadingWord(null);
         }
       }
-      navigate({ to: "/word/$wordId", params: { wordId: id }, search: { day: dayNumber } });
+      navigate({ to: "/word/$wordId", params: { wordId: id }, search: { date: viewDate } });
       return;
     }
     setError(null);
@@ -102,23 +123,27 @@ function DailyPage() {
       id, word: raw, meaning, chunks, sentence, deckId: "daily-bank",
     });
     setLoadingWord(null);
-    navigate({ to: "/word/$wordId", params: { wordId: id }, search: { day: dayNumber } });
+    navigate({ to: "/word/$wordId", params: { wordId: id }, search: { date: viewDate } });
   }
 
-  function goDay(d: number) {
-    navigate({ to: "/daily", search: { day: d } });
+  function goDate(date: string) {
+    navigate({ to: "/daily", search: { date } });
   }
+
+  const prevDate = dayIdx > 0 ? dayIndexToDate(bankStart, dayIdx - 1) : null;
+  const nextDate = dayIdx < todayIdx ? dayIndexToDate(bankStart, dayIdx + 1) : null;
 
   return (
     <AppShell>
       <div className="flex items-center justify-between gap-3">
         <div>
-          <p className="text-xs uppercase tracking-widest text-muted-foreground">Daily Bank · 20,000 words</p>
+          <p className="text-xs uppercase tracking-widest text-muted-foreground">Daily Bank · calendar days</p>
           <h1 className="mt-1 font-serif text-3xl font-semibold">
-            Day {dayNumber} <span className="text-muted-foreground">/ {totalDays}</span>
+            {isToday ? "Today" : isPast ? "Catch up" : formatDailyDateShort(viewDate)}
           </h1>
+          <p className="mt-1 text-sm text-muted-foreground">{formatDailyDate(viewDate)}</p>
           <p className="mt-1 text-sm text-muted-foreground">
-            10 words · spaced repetition kicks in after 1, 3, 7, 14 & 30 days.
+            Day {dayIdx + 1} · {batchProgress.done}/{batchProgress.total} completed · 10 words per day
           </p>
         </div>
         <Link
@@ -128,6 +153,35 @@ function DailyPage() {
           <BookOpen className="h-4 w-4" /> Learned
         </Link>
       </div>
+
+      {isPast && (
+        <p className="mt-4 rounded-xl bg-streak/10 px-3 py-2 text-sm text-streak-foreground">
+          Leftover from an earlier day — finish these {batchProgress.remaining} word{batchProgress.remaining === 1 ? "" : "s"} when you can.
+        </p>
+      )}
+
+      {leftovers.length > 0 && isToday && (
+        <section className="mt-4 rounded-2xl border border-streak/30 bg-streak/5 p-4">
+          <h2 className="text-sm font-semibold">Leftover days</h2>
+          <p className="mt-1 text-xs text-muted-foreground">
+            Past days you have not finished yet. They stay open until you complete them.
+          </p>
+          <ul className="mt-3 grid gap-2">
+            {leftovers.map((d) => (
+              <li key={d.date}>
+                <button
+                  type="button"
+                  onClick={() => goDate(d.date)}
+                  className="flex w-full items-center justify-between rounded-xl border border-border bg-background px-3 py-2 text-left text-sm hover:border-foreground/30"
+                >
+                  <span>{formatDailyDateShort(d.date)}</span>
+                  <span className="text-muted-foreground">{d.remaining} word{d.remaining === 1 ? "" : "s"} left</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       <div className="mt-4 grid gap-2 sm:grid-cols-3">
         {DIFFICULTIES.map((d) => (
@@ -148,24 +202,26 @@ function DailyPage() {
 
       <div className="mt-4 flex items-center justify-between">
         <button
-          onClick={() => goDay(Math.max(1, dayNumber - 1))}
-          disabled={dayNumber <= 1}
+          onClick={() => prevDate && goDate(prevDate)}
+          disabled={!prevDate}
           className="inline-flex items-center gap-1 rounded-full border border-border bg-background px-3 py-1.5 text-sm disabled:opacity-40"
         >
-          <ArrowLeft className="h-4 w-4" /> Prev
+          <ArrowLeft className="h-4 w-4" /> Prev day
         </button>
+        {!isToday && (
+          <button
+            onClick={() => goDate(today)}
+            className="rounded-full bg-secondary px-3 py-1.5 text-xs"
+          >
+            Back to today
+          </button>
+        )}
         <button
-          onClick={() => goDay(todayIdx + 1)}
-          className="rounded-full bg-secondary px-3 py-1.5 text-xs"
-        >
-          Go to today (Day {todayIdx + 1})
-        </button>
-        <button
-          onClick={() => goDay(Math.min(totalDays, dayNumber + 1))}
-          disabled={dayNumber >= totalDays}
+          onClick={() => nextDate && goDate(nextDate)}
+          disabled={!nextDate}
           className="inline-flex items-center gap-1 rounded-full border border-border bg-background px-3 py-1.5 text-sm disabled:opacity-40"
         >
-          Next <ArrowRight className="h-4 w-4" />
+          Next day <ArrowRight className="h-4 w-4" />
         </button>
       </div>
 
@@ -177,9 +233,10 @@ function DailyPage() {
         {batch.map((raw) => {
           const id = BANK_WORD_ID(raw);
           const w = state.words.find((x) => x.id === id);
+          const complete = isDailyWordComplete(w);
           const status =
             !w ? "new" :
-            w.history.some((h) => h.correct) ? (w.box >= 4 ? "mastered" : "learning") : "started";
+            complete ? (w.box >= 4 ? "mastered" : "learning") : "started";
           const isLoading = loadingWord === raw;
           return (
             <li
@@ -212,8 +269,22 @@ function DailyPage() {
         })}
       </ul>
 
+      {isToday && tomorrowDate && (
+        <div className="mt-6 rounded-2xl border border-dashed border-border bg-secondary/30 p-5">
+          <div className="flex items-center gap-2 text-muted-foreground">
+            <Lock className="h-4 w-4 shrink-0" />
+            <div>
+              <p className="text-sm font-medium">Tomorrow&apos;s 10 words are locked</p>
+              <p className="text-xs">Unlocks on {formatDailyDate(tomorrowDate)} when your laptop date reaches that day.</p>
+            </div>
+          </div>
+        </div>
+      )}
+
       <p className="mt-6 text-center text-xs text-muted-foreground">
-        Bank progress: {Math.round((dayNumber / totalDays) * 100)}% · {Math.min(dayNumber * WORDS_PER_DAY, bankForDifficulty.length).toLocaleString()} of {bankForDifficulty.length.toLocaleString()} words available
+        Bank progress: {Math.round(((dayIdx + 1) / totalDays) * 100)}% ·{" "}
+        {Math.min((dayIdx + 1) * 10, getWordBankByDifficulty(difficulty).length).toLocaleString()} of{" "}
+        {getWordBankByDifficulty(difficulty).length.toLocaleString()} words in this level
       </p>
     </AppShell>
   );

@@ -1,6 +1,8 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { AppShell } from "@/components/AppShell";
-import { getDueWords, useStore } from "@/lib/store";
+import { bankDayIndex, getDueWords, useStore } from "@/lib/store";
+import { getDailyBatchForDay } from "@/lib/word-bank";
+import { getBatchCompletion, getLeftoverDays, todayDateStr } from "@/lib/daily-calendar";
 import { GraduationCap, Library, Plus, ArrowRight, Flame, Target, BookOpenCheck, CalendarDays, Cloud } from "lucide-react";
 
 export const Route = createFileRoute("/")({
@@ -15,8 +17,20 @@ export const Route = createFileRoute("/")({
 
 function Home() {
   const { state } = useStore();
+  const today = todayDateStr();
+  const difficulty = state.settings.dailyDifficulty;
+  const todayIdx = bankDayIndex(state.progress.bankStartDate, today);
+  const todayBatch = getDailyBatchForDay(todayIdx, difficulty);
+  const todayProgress = getBatchCompletion(todayBatch, state.words);
+  const leftovers = getLeftoverDays(
+    state.progress.bankStartDate,
+    todayIdx,
+    difficulty,
+    state.words,
+    state.progress.bankStartDate ?? today,
+  );
   const due = getDueWords(state.words);
-  const newToday = state.words.filter((w) => w.box === 1 && w.history.length === 0).slice(0, state.settings.dailyGoal);
+  const leftoverCount = leftovers.reduce((n, d) => n + d.remaining, 0);
   const learnedCount = state.words.filter((w) => w.box >= 3).length;
   const streak = state.progress.streak;
 
@@ -31,8 +45,9 @@ function Home() {
               <span className="italic text-muted-foreground">one word at a time.</span>
             </h1>
             <p className="mt-3 max-w-xl text-muted-foreground">
-              Learn 10 new words today, review {due.length} due word{due.length === 1 ? "" : "s"},
-              and lock spelling into long-term memory.
+              {todayProgress.done}/{todayProgress.total} words done today
+              {leftoverCount > 0 ? ` · ${leftoverCount} leftover from earlier days` : ""}
+              {due.length > 0 ? ` · ${due.length} due review${due.length === 1 ? "" : "s"}` : ""}.
             </p>
           </div>
           <Link
@@ -46,7 +61,7 @@ function Home() {
         <div className="mt-8 grid grid-cols-2 gap-3 sm:grid-cols-4">
           <Stat icon={<Flame className="h-4 w-4" />} label="Streak" value={`${streak}d`} tint="streak" />
           <Stat icon={<Target className="h-4 w-4" />} label="Due now" value={due.length} />
-          <Stat icon={<Plus className="h-4 w-4" />} label="New today" value={newToday.length} />
+          <Stat icon={<Plus className="h-4 w-4" />} label="Today" value={`${todayProgress.done}/10`} />
           <Stat icon={<BookOpenCheck className="h-4 w-4" />} label="Learned" value={learnedCount} tint="success" />
         </div>
       </section>
@@ -56,13 +71,13 @@ function Home() {
           to="/daily"
           icon={<CalendarDays className="h-5 w-5" />}
           title="Today's 10 Words"
-          desc="20,000-word bank · 10 fresh words a day"
+          desc={`${todayProgress.done}/10 today${leftoverCount > 0 ? ` · ${leftoverCount} leftover` : ""}`}
         />
         <ActionCard
           to="/learn"
           icon={<GraduationCap className="h-5 w-5" />}
           title="Review Session"
-          desc={`${due.length} due · ${newToday.length} new`}
+          desc={`${due.length} due · leftover first`}
         />
         <ActionCard
           to="/learned"

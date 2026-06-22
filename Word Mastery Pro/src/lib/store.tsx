@@ -17,9 +17,10 @@ const SYNC_DEBOUNCE_MS = 2500;
 
 const INTERVALS = [0, 1, 3, 7, 14, 30]; // days for box 1..5 (index 0 unused)
 
-function todayDateStr(): string {
-  return new Date().toISOString().slice(0, 10);
-}
+import {
+  bankDayIndex,
+  todayDateStr,
+} from "./daily-calendar";
 
 function isoNow(): string {
   return new Date().toISOString();
@@ -361,12 +362,7 @@ export function getDueWords(words: Word[]): Word[] {
   return words.filter((w) => new Date(w.nextReviewAt).getTime() <= now);
 }
 
-export function bankDayIndex(bankStartDate: string | null): number {
-  if (!bankStartDate) return 0;
-  const start = new Date(bankStartDate + "T00:00:00").getTime();
-  const today = new Date(new Date().toISOString().slice(0, 10) + "T00:00:00").getTime();
-  return Math.max(0, Math.round((today - start) / 86400000));
-}
+export { bankDayIndex, todayDateStr } from "./daily-calendar";
 
 export const BANK_WORD_ID = (w: string) => `bank-${w.toLowerCase()}`;
 

@@ -4,7 +4,8 @@ import { useEffect, useMemo, useState } from "react";
 import { flushSync } from "react-dom";
 import { AppShell } from "@/components/AppShell";
 import { BANK_WORD_ID, speak, useStore } from "@/lib/store";
-import { WORDS_PER_DAY, findBankWordById, getDailyBatchForDay, getWordBankByDifficulty } from "@/lib/word-bank";
+import { dateToDayIndex, todayDateStr } from "@/lib/daily-calendar";
+import { findBankWordById, getDailyBatchForDay, getWordBankByDifficulty } from "@/lib/word-bank";
 import { enrichWord } from "@/lib/word.functions";
 import { buildFallbackWordData } from "@/lib/word-fallback";
 import { ArrowLeft, ArrowRight, Check, Volume2, Eye, EyeOff } from "lucide-react";
@@ -12,7 +13,7 @@ import type { Word } from "@/lib/types";
 
 export const Route = createFileRoute("/word/$wordId")({
   validateSearch: (s: Record<string, unknown>) => ({
-    day: typeof s.day === "number" ? s.day : Number(s.day) || undefined,
+    date: typeof s.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s.date) ? s.date : undefined,
   }),
   head: () => ({
     meta: [
@@ -124,25 +125,29 @@ function WordPage() {
       };
     };
 
-    if (search.day) {
-      const batch = getDailyBatchForDay(search.day - 1, state.settings.dailyDifficulty);
+    const bankStart = state.progress.bankStartDate ?? todayDateStr();
+    const dayIdxFromDate = search.date ? dateToDayIndex(bankStart, search.date) : null;
+
+    if (dayIdxFromDate != null) {
+      const batch = getDailyBatchForDay(dayIdxFromDate, state.settings.dailyDifficulty);
       const batchIndex = batch.findIndex((raw) => BANK_WORD_ID(raw) === word.id);
       if (batchIndex >= 0 && batchIndex < batch.length - 1) {
         return makeNext(batch[batchIndex + 1]!);
       }
+      return null;
     }
 
     const difficultyBank = getWordBankByDifficulty(state.settings.dailyDifficulty);
     const currentBankIndex = difficultyBank.findIndex((raw) => BANK_WORD_ID(raw) === word.id);
     if (currentBankIndex < 0) return null;
 
-    const currentDay = Math.floor(currentBankIndex / WORDS_PER_DAY);
+    const currentDay = Math.floor(currentBankIndex / 10);
     const nextBankIndex = currentBankIndex + 1;
     if (nextBankIndex >= difficultyBank.length) return null;
-    if (Math.floor(nextBankIndex / WORDS_PER_DAY) !== currentDay) return null;
+    if (Math.floor(nextBankIndex / 10) !== currentDay) return null;
 
     return makeNext(difficultyBank[nextBankIndex]!);
-  }, [search.day, state.settings.dailyDifficulty, state.words, word.deckId, word.id]);
+  }, [search.date, state.progress.bankStartDate, state.settings.dailyDifficulty, state.words, word.deckId, word.id]);
 
   function next() {
     if (step === 3 && writeCount < 5) return;
@@ -177,7 +182,7 @@ function WordPage() {
       navigate({
         to: "/word/$wordId",
         params: { wordId: next.id },
-        search: search.day ? { day: search.day } : undefined,
+        search: search.date ? { date: search.date } : undefined,
       });
       return;
     }
@@ -188,7 +193,7 @@ function WordPage() {
     }
 
     if (word.deckId === "daily-bank") {
-      navigate({ to: "/daily", search: search.day ? { day: search.day } : undefined });
+      navigate({ to: "/daily", search: search.date ? { date: search.date } : undefined });
       return;
     }
 
@@ -198,11 +203,11 @@ function WordPage() {
   return (
     <AppShell>
       <Link
-        to={search.day ? "/daily" : "/learn"}
-        search={search.day ? { day: search.day } : undefined}
+        to={search.date ? "/daily" : "/learn"}
+        search={search.date ? { date: search.date } : undefined}
         className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
       >
-        <ArrowLeft className="h-4 w-4" /> {search.day ? "Back to daily list" : "Back to session"}
+        <ArrowLeft className="h-4 w-4" /> {search.date ? "Back to daily list" : "Back to session"}
       </Link>
 
       <div className="mt-4 flex items-center gap-1">
