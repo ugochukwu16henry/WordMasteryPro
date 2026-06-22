@@ -172,6 +172,14 @@ function SettingsPage() {
             {syncStatus === "error" && syncError}
           </p>
         )}
+
+        <p className="mt-4 rounded-xl bg-secondary/60 px-3 py-2 text-xs text-muted-foreground">
+          Deploying on Vercel? You can also set <code className="rounded bg-background px-1">GITHUB_TOKEN</code> and{" "}
+          <code className="rounded bg-background px-1">GITHUB_REPO</code> (e.g.{" "}
+          <code className="rounded bg-background px-1">ugochukwu16henry/WordMasteryPro</code>) in your Vercel project
+          to auto-save progress to{" "}
+          <code className="rounded bg-background px-1">data/spell-master-progress.json</code> in the repo.
+        </p>
       </section>
 
       <section className="mt-6 rounded-3xl border border-destructive/30 bg-destructive/5 p-6">
