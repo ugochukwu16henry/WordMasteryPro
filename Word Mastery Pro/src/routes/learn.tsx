@@ -92,7 +92,7 @@ function LearnPage() {
       ) : (
         <>
           <button
-            onClick={() => navigate({ to: "/word/$wordId", params: { wordId: queue[0]!.id } })}
+            onClick={() => navigate({ to: "/word/$wordId", params: { wordId: queue[0]!.id }, search: { day: todayIdx + 1 } })}
             className="mt-6 inline-flex items-center gap-2 rounded-full bg-foreground px-5 py-3 text-base font-medium text-background hover:opacity-90"
           >
             Begin with "{queue[0]!.word}" <ArrowRight className="h-4 w-4" />

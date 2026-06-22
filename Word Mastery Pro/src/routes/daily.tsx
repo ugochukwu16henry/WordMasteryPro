@@ -77,7 +77,7 @@ function DailyPage() {
           setLoadingWord(null);
         }
       }
-      navigate({ to: "/word/$wordId", params: { wordId: id } });
+      navigate({ to: "/word/$wordId", params: { wordId: id }, search: { day: dayNumber } });
       return;
     }
     setError(null);
@@ -102,7 +102,7 @@ function DailyPage() {
       id, word: raw, meaning, chunks, sentence, deckId: "daily-bank",
     });
     setLoadingWord(null);
-    navigate({ to: "/word/$wordId", params: { wordId: id } });
+    navigate({ to: "/word/$wordId", params: { wordId: id }, search: { day: dayNumber } });
   }
 
   function goDay(d: number) {

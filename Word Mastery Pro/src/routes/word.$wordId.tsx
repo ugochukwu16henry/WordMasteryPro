@@ -1,14 +1,19 @@
 import { createFileRoute, Link, notFound, useNavigate } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { useEffect, useMemo, useState } from "react";
+import { flushSync } from "react-dom";
 import { AppShell } from "@/components/AppShell";
 import { BANK_WORD_ID, speak, useStore } from "@/lib/store";
-import { WORDS_PER_DAY, getWordBankByDifficulty } from "@/lib/word-bank";
+import { WORDS_PER_DAY, findBankWordById, getDailyBatchForDay, getWordBankByDifficulty } from "@/lib/word-bank";
 import { enrichWord } from "@/lib/word.functions";
 import { buildFallbackWordData } from "@/lib/word-fallback";
 import { ArrowLeft, ArrowRight, Check, Volume2, Eye, EyeOff } from "lucide-react";
+import type { Word } from "@/lib/types";
 
 export const Route = createFileRoute("/word/$wordId")({
+  validateSearch: (s: Record<string, unknown>) => ({
+    day: typeof s.day === "number" ? s.day : Number(s.day) || undefined,
+  }),
   head: () => ({
     meta: [
       { title: "Learn a word — Spell Master" },
@@ -22,11 +27,26 @@ const STEPS = ["Listen", "Meaning", "Chunks", "Write 5×", "Cover", "Spell", "Se
 
 function WordPage() {
   const { wordId } = Route.useParams();
+  const search = Route.useSearch();
   const { state, addWord, updateWord, recordAttempt } = useStore();
   const navigate = useNavigate();
   const enrich = useServerFn(enrichWord);
-  const word = state.words.find((w) => w.id === wordId);
-  if (!word) throw notFound();
+
+  const storedWord = state.words.find((w) => w.id === wordId);
+  const bankRaw = findBankWordById(wordId, state.settings.dailyDifficulty);
+  if (!storedWord && !bankRaw) throw notFound();
+
+  const word: Word = storedWord ?? {
+    id: wordId,
+    word: bankRaw!,
+    ...buildFallbackWordData(bankRaw!),
+    deckId: "daily-bank",
+    box: 1,
+    nextReviewAt: new Date().toISOString(),
+    createdAt: new Date().toISOString(),
+    history: [],
+  };
+
   const [step, setStep] = useState(0);
   const [writeCount, setWriteCount] = useState(0);
   const [revealed, setRevealed] = useState(true);
@@ -43,7 +63,26 @@ function WordPage() {
 
   useEffect(() => {
     setAutoEnrichTried(false);
+    setStep(0);
+    setWriteCount(0);
+    setRevealed(true);
+    setAttempt("");
+    setChecked(null);
+    setSentence("");
   }, [wordId]);
+
+  useEffect(() => {
+    if (storedWord || !bankRaw) return;
+    const fallback = buildFallbackWordData(bankRaw);
+    addWord({
+      id: wordId,
+      word: bankRaw,
+      meaning: fallback.meaning,
+      chunks: fallback.chunks,
+      sentence: fallback.sentence,
+      deckId: "daily-bank",
+    });
+  }, [addWord, bankRaw, storedWord, wordId]);
 
   useEffect(() => {
     const needsEnrichment = !word!.meaning.trim() || word!.chunks.length === 0 ||
@@ -70,9 +109,31 @@ function WordPage() {
   }, [state.words, word!.id]);
 
   const nextDailyWordInBatch = useMemo(() => {
-    if (word!.deckId !== "daily-bank") return null;
+    if (word.deckId !== "daily-bank") return null;
+
+    const makeNext = (nextRaw: string) => {
+      const fallback = buildFallbackWordData(nextRaw);
+      const nextId = BANK_WORD_ID(nextRaw);
+      return state.words.find((w) => w.id === nextId) ?? {
+        id: nextId,
+        word: nextRaw,
+        meaning: fallback.meaning,
+        chunks: fallback.chunks,
+        sentence: fallback.sentence,
+        deckId: "daily-bank",
+      };
+    };
+
+    if (search.day) {
+      const batch = getDailyBatchForDay(search.day - 1, state.settings.dailyDifficulty);
+      const batchIndex = batch.findIndex((raw) => BANK_WORD_ID(raw) === word.id);
+      if (batchIndex >= 0 && batchIndex < batch.length - 1) {
+        return makeNext(batch[batchIndex + 1]!);
+      }
+    }
+
     const difficultyBank = getWordBankByDifficulty(state.settings.dailyDifficulty);
-    const currentBankIndex = difficultyBank.findIndex((raw) => BANK_WORD_ID(raw) === word!.id);
+    const currentBankIndex = difficultyBank.findIndex((raw) => BANK_WORD_ID(raw) === word.id);
     if (currentBankIndex < 0) return null;
 
     const currentDay = Math.floor(currentBankIndex / WORDS_PER_DAY);
@@ -80,18 +141,8 @@ function WordPage() {
     if (nextBankIndex >= difficultyBank.length) return null;
     if (Math.floor(nextBankIndex / WORDS_PER_DAY) !== currentDay) return null;
 
-    const nextRaw = difficultyBank[nextBankIndex]!;
-    const fallback = buildFallbackWordData(nextRaw);
-    const nextId = BANK_WORD_ID(nextRaw);
-    return state.words.find((w) => w.id === nextId) ?? {
-      id: nextId,
-      word: nextRaw,
-      meaning: fallback.meaning,
-      chunks: fallback.chunks,
-      sentence: fallback.sentence,
-      deckId: "daily-bank",
-    };
-  }, [state.settings.dailyDifficulty, state.words, word!.deckId, word!.id]);
+    return makeNext(difficultyBank[nextBankIndex]!);
+  }, [search.day, state.settings.dailyDifficulty, state.words, word.deckId, word.id]);
 
   function next() {
     if (step === 3 && writeCount < 5) return;
@@ -110,11 +161,24 @@ function WordPage() {
     if (!sentence.trim()) return;
 
     if (nextDailyWordInBatch) {
-      const nextId = nextDailyWordInBatch.id;
-      if (!state.words.some((w) => w.id === nextId)) {
-        addWord(nextDailyWordInBatch);
+      const next = nextDailyWordInBatch;
+      if (!state.words.some((w) => w.id === next.id)) {
+        flushSync(() => {
+          addWord({
+            id: next.id,
+            word: next.word,
+            meaning: next.meaning,
+            chunks: next.chunks,
+            sentence: next.sentence,
+            deckId: "daily-bank",
+          });
+        });
       }
-      navigate({ to: "/word/$wordId", params: { wordId: nextId } });
+      navigate({
+        to: "/word/$wordId",
+        params: { wordId: next.id },
+        search: search.day ? { day: search.day } : undefined,
+      });
       return;
     }
 
@@ -123,8 +187,8 @@ function WordPage() {
       return;
     }
 
-    if (word!.deckId === "daily-bank") {
-      navigate({ to: "/daily" });
+    if (word.deckId === "daily-bank") {
+      navigate({ to: "/daily", search: search.day ? { day: search.day } : undefined });
       return;
     }
 
@@ -133,8 +197,12 @@ function WordPage() {
 
   return (
     <AppShell>
-      <Link to="/learn" className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
-        <ArrowLeft className="h-4 w-4" /> Back to session
+      <Link
+        to={search.day ? "/daily" : "/learn"}
+        search={search.day ? { day: search.day } : undefined}
+        className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
+      >
+        <ArrowLeft className="h-4 w-4" /> {search.day ? "Back to daily list" : "Back to session"}
       </Link>
 
       <div className="mt-4 flex items-center gap-1">

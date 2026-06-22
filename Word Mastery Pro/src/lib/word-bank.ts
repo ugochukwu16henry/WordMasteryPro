@@ -31,3 +31,11 @@ export function getTotalDaysForDifficulty(difficulty: DailyDifficulty): number {
 	const count = getWordBankByDifficulty(difficulty).length;
 	return Math.max(1, Math.ceil(count / WORDS_PER_DAY));
 }
+
+export function findBankWordById(wordId: string, difficulty: DailyDifficulty): string | null {
+	const bank = getWordBankByDifficulty(difficulty);
+	for (const raw of bank) {
+		if (`bank-${raw.toLowerCase()}` === wordId) return raw;
+	}
+	return null;
+}
