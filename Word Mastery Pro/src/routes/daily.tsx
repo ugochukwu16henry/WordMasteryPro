@@ -1,0 +1,172 @@
+import { createFileRoute, useNavigate, Link } from "@tanstack/react-router";
+import { useServerFn } from "@tanstack/react-start";
+import { useEffect, useMemo, useState } from "react";
+import { AppShell } from "@/components/AppShell";
+import { BANK_WORD_ID, bankDayIndex, useStore } from "@/lib/store";
+import { WORD_BANK, WORDS_PER_DAY, TOTAL_DAYS } from "@/lib/word-bank";
+import { enrichWord } from "@/lib/ai.functions";
+import { ArrowLeft, ArrowRight, Sparkles, Check, BookOpen } from "lucide-react";
+
+export const Route = createFileRoute("/daily")({
+  validateSearch: (s: Record<string, unknown>) => ({
+    day: typeof s.day === "number" ? s.day : Number(s.day) || undefined,
+  }),
+  head: () => ({
+    meta: [
+      { title: "Today's 10 Words — Spell Master" },
+      { name: "description", content: "Your daily batch of 10 words from the 20,000-word bank." },
+    ],
+  }),
+  component: DailyPage,
+});
+
+function DailyPage() {
+  const { state, addWord, ensureBankStarted } = useStore();
+  const navigate = useNavigate();
+  const search = Route.useSearch();
+  const enrich = useServerFn(enrichWord);
+
+  useEffect(() => {
+    ensureBankStarted();
+  }, [ensureBankStarted]);
+
+  const todayIdx = bankDayIndex(state.progress.bankStartDate);
+  const dayIdx = Math.min(TOTAL_DAYS - 1, Math.max(0, search.day != null ? search.day - 1 : todayIdx));
+  const dayNumber = dayIdx + 1;
+
+  const batch = useMemo(
+    () => WORD_BANK.slice(dayIdx * WORDS_PER_DAY, dayIdx * WORDS_PER_DAY + WORDS_PER_DAY),
+    [dayIdx],
+  );
+
+  const [loadingWord, setLoadingWord] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  async function start(raw: string) {
+    const id = BANK_WORD_ID(raw);
+    const existing = state.words.find((w) => w.id === id);
+    if (existing) {
+      navigate({ to: "/word/$wordId", params: { wordId: id } });
+      return;
+    }
+    setError(null);
+    setLoadingWord(raw);
+    let meaning = "";
+    let chunks: string[] = [raw];
+    let sentence = `I will use the word "${raw}" today.`;
+    try {
+      const res = await enrich({ data: { word: raw } });
+      meaning = res.meaning;
+      chunks = res.chunks;
+      sentence = res.sentence;
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : String(e);
+      setError(
+        msg.includes("402") ? "Out of AI credits — added the word without enrichment." :
+        msg.includes("429") ? "AI rate-limited — added the word without enrichment." :
+        "AI unavailable — added the word without enrichment.",
+      );
+    }
+    addWord({
+      id, word: raw, meaning, chunks, sentence, deckId: "daily-bank",
+    });
+    setLoadingWord(null);
+    navigate({ to: "/word/$wordId", params: { wordId: id } });
+  }
+
+  function goDay(d: number) {
+    navigate({ to: "/daily", search: { day: d } });
+  }
+
+  return (
+    <AppShell>
+      <div className="flex items-center justify-between gap-3">
+        <div>
+          <p className="text-xs uppercase tracking-widest text-muted-foreground">Daily Bank · 20,000 words</p>
+          <h1 className="mt-1 font-serif text-3xl font-semibold">
+            Day {dayNumber} <span className="text-muted-foreground">/ {TOTAL_DAYS}</span>
+          </h1>
+          <p className="mt-1 text-sm text-muted-foreground">
+            10 words · spaced repetition kicks in after 1, 3, 7, 14 & 30 days.
+          </p>
+        </div>
+        <Link
+          to="/learned"
+          className="hidden sm:inline-flex items-center gap-1 rounded-full border border-border bg-background px-3 py-1.5 text-sm hover:border-foreground/30"
+        >
+          <BookOpen className="h-4 w-4" /> Learned
+        </Link>
+      </div>
+
+      <div className="mt-4 flex items-center justify-between">
+        <button
+          onClick={() => goDay(Math.max(1, dayNumber - 1))}
+          disabled={dayNumber <= 1}
+          className="inline-flex items-center gap-1 rounded-full border border-border bg-background px-3 py-1.5 text-sm disabled:opacity-40"
+        >
+          <ArrowLeft className="h-4 w-4" /> Prev
+        </button>
+        <button
+          onClick={() => goDay(todayIdx + 1)}
+          className="rounded-full bg-secondary px-3 py-1.5 text-xs"
+        >
+          Go to today (Day {todayIdx + 1})
+        </button>
+        <button
+          onClick={() => goDay(Math.min(TOTAL_DAYS, dayNumber + 1))}
+          disabled={dayNumber >= TOTAL_DAYS}
+          className="inline-flex items-center gap-1 rounded-full border border-border bg-background px-3 py-1.5 text-sm disabled:opacity-40"
+        >
+          Next <ArrowRight className="h-4 w-4" />
+        </button>
+      </div>
+
+      {error && (
+        <p className="mt-3 rounded-xl bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</p>
+      )}
+
+      <ul className="mt-6 grid gap-3">
+        {batch.map((raw) => {
+          const id = BANK_WORD_ID(raw);
+          const w = state.words.find((x) => x.id === id);
+          const status =
+            !w ? "new" :
+            w.history.some((h) => h.correct) ? (w.box >= 4 ? "mastered" : "learning") : "started";
+          const isLoading = loadingWord === raw;
+          return (
+            <li
+              key={raw}
+              className="flex items-center justify-between gap-3 rounded-2xl border border-border bg-card px-4 py-3"
+            >
+              <div className="min-w-0">
+                <div className="font-serif text-xl">{raw}</div>
+                <div className="text-xs text-muted-foreground">
+                  {status === "new" && "Not started"}
+                  {status === "started" && "Started — keep going"}
+                  {status === "learning" && w && `Learning · box ${w.box}/5`}
+                  {status === "mastered" && w && `Mastered · box ${w.box}/5`}
+                </div>
+              </div>
+              <button
+                onClick={() => start(raw)}
+                disabled={isLoading}
+                className={`inline-flex shrink-0 items-center gap-1 rounded-full px-4 py-1.5 text-sm font-medium transition ${
+                  status === "mastered"
+                    ? "bg-success/15 text-success"
+                    : "bg-foreground text-background hover:opacity-90"
+                } disabled:opacity-50`}
+              >
+                {status === "mastered" ? <Check className="h-4 w-4" /> : <Sparkles className="h-4 w-4" />}
+                {isLoading ? "Preparing…" : status === "new" ? "Start" : status === "mastered" ? "Review" : "Continue"}
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+
+      <p className="mt-6 text-center text-xs text-muted-foreground">
+        Bank progress: {Math.round((dayNumber / TOTAL_DAYS) * 100)}% · {(dayNumber * WORDS_PER_DAY).toLocaleString()} of {WORD_BANK.length.toLocaleString()} words available
+      </p>
+    </AppShell>
+  );
+}
